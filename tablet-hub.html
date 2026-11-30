@@ -604,6 +604,17 @@ document.addEventListener('click', () => {
   // no push to switch on/off — it just starts working the next time the page (re)loads after midnight.
   var ADVENT_ICONS = ['🎁','⭐','🔔','🍪','☃️','🧦','🕯️','🦌','🎅','❄️','🍬','🎶','🎄','🥨','🍫','🎊','🧤','🪵','🍊','🦃','🎀','🍭','🛷','🌟'];
   function christmasInfo_() {
+    // Preview override: open the page with ?xmasPreview=12 (or any 1-31, or "ny" for New Year's Day)
+    // to see the theme/tile without waiting for the real date — e.g. tablet-hub.html?xmasPreview=25
+    var params = new URLSearchParams(location.search);
+    if (params.has('xmasPreview')) {
+      var raw = params.get('xmasPreview');
+      var pDay = parseInt(raw, 10);
+      if (raw === 'ny') return { phase: 'newyear' };
+      if (!isNaN(pDay) && pDay >= 1 && pDay <= 24) return { phase: 'advent', day: pDay, daysLeft: 25 - pDay };
+      if (pDay === 25) return { phase: 'christmas', day: pDay };
+      if (!isNaN(pDay) && pDay >= 26 && pDay <= 31) return { phase: 'afterChristmas', day: pDay, daysToNewYear: 32 - pDay };
+    }
     var now = new Date(); now.setHours(0, 0, 0, 0);
     var m = now.getMonth(), day = now.getDate(); // m: 0=Jan..11=Dec
     if (m === 11) {
