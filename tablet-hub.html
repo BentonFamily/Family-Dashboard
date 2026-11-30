@@ -196,6 +196,34 @@
       border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer;
     }
     .chore-group li button:hover { background: var(--surface-sunken); }
+
+    /* ---------- Christmas theme — auto on 1 Dec, auto off after New Year's Day (client-clock gated, see applySeasonTheme) ---------- */
+    .snow-layer { display: none; position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+    body.xmas-theme .snow-layer { display: block; }
+    .snowflake {
+      position: absolute; top: -8%; color: #fff; opacity: .85; user-select: none;
+      animation-name: snowfall; animation-timing-function: linear; animation-iteration-count: infinite;
+      text-shadow: 0 0 4px rgba(0,0,0,.18);
+    }
+    @keyframes snowfall {
+      0%   { transform: translateY(-10vh) translateX(0) rotate(0deg); }
+      100% { transform: translateY(110vh) translateX(var(--drift, 20px)) rotate(360deg); }
+    }
+    body.xmas-theme .rainbow-rule {
+      background: repeating-linear-gradient(135deg, var(--r-red) 0 16px, #fff 16px 24px, var(--r-green) 24px 40px, #fff 40px 48px);
+    }
+    body.xmas-theme .hub-header h1::after { content: " 🎄"; }
+    .tile[data-tile="advent"] { --c: var(--r-green); }
+    .advent-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
+    .advent-door {
+      aspect-ratio: 1; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 1.05rem; background: var(--surface-sunken); border: 1px solid var(--border);
+      position: relative; color: var(--muted);
+    }
+    .advent-door.opened { background: var(--surface); color: var(--fg); border-color: var(--r-green); font-size: 1.3rem; }
+    .advent-door.today { border: 2px solid var(--r-red); box-shadow: 0 0 12px rgba(220,38,38,.45); animation: adventPulse 1.6s ease-in-out infinite; }
+    @keyframes adventPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+    .advent-door .door-num { position: absolute; top: 3px; left: 5px; font-size: 0.55rem; font-weight: 700; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -571,6 +599,75 @@ document.addEventListener('click', () => {
     );
   }
 
+  // ---------- Christmas theme + Advent calendar — auto-on 1 Dec, auto-off after New Year's Day ----------
+  // Pure client-clock gated: whichever device loads the page works out the date itself, so this needs
+  // no push to switch on/off — it just starts working the next time the page (re)loads after midnight.
+  var ADVENT_ICONS = ['🎁','⭐','🔔','🍪','☃️','🧦','🕯️','🦌','🎅','❄️','🍬','🎶','🎄','🥨','🍫','🎊','🧤','🪵','🍊','🦃','🎀','🍭','🛷','🌟'];
+  function christmasInfo_() {
+    var now = new Date(); now.setHours(0, 0, 0, 0);
+    var m = now.getMonth(), day = now.getDate(); // m: 0=Jan..11=Dec
+    if (m === 11) {
+      if (day <= 24) return { phase: 'advent', day: day, daysLeft: 25 - day };
+      if (day === 25) return { phase: 'christmas', day: day };
+      return { phase: 'afterChristmas', day: day, daysToNewYear: 32 - day };
+    }
+    if (m === 0 && day === 1) return { phase: 'newyear' };
+    return null; // out of season
+  }
+  function isXmasSeason() { return !!christmasInfo_(); }
+  function adventPreview() {
+    var info = christmasInfo_();
+    if (!info) return '';
+    if (info.phase === 'advent') return info.daysLeft + ' day' + (info.daysLeft === 1 ? '' : 's') + ' to Christmas';
+    if (info.phase === 'christmas') return '🎄 Merry Christmas!';
+    if (info.phase === 'afterChristmas') return 'New Year in ' + info.daysToNewYear + ' day' + (info.daysToNewYear === 1 ? '' : 's');
+    return '🎉 Happy New Year!';
+  }
+  function openAdventModal() {
+    var info = christmasInfo_();
+    if (!info) { openModal('<div class="modal-title">🎄 Christmas</div><p style="color:var(--muted);text-align:center;">Back on 1 December!</p>'); return; }
+    var banner =
+      info.phase === 'advent' ? '<p style="text-align:center;font-size:1.3rem;font-weight:700;margin:4px 0 14px;">' + info.daysLeft + ' day' + (info.daysLeft === 1 ? '' : 's') + ' until Christmas! 🎅</p>' :
+      info.phase === 'christmas' ? '<p style="text-align:center;font-size:1.3rem;font-weight:700;margin:4px 0 14px;">🎄 Merry Christmas! 🎄</p>' :
+      info.phase === 'afterChristmas' ? '<p style="text-align:center;font-size:1.15rem;font-weight:700;margin:4px 0 14px;">Hope you had a wonderful Christmas! ' + info.daysToNewYear + ' day' + (info.daysToNewYear === 1 ? '' : 's') + ' to New Year 🎉</p>' :
+      '<p style="text-align:center;font-size:1.3rem;font-weight:700;margin:4px 0 14px;">🎉 Happy New Year! 🎉</p>';
+    var openedThrough = info.phase === 'advent' ? info.day : 24; // once past the 24th, every door stays open
+    var todayDoor = info.phase === 'advent' ? info.day : -1;
+    var grid = '<div class="advent-grid">';
+    for (var d = 1; d <= 24; d++) {
+      var isOpen = d <= openedThrough;
+      grid += '<div class="advent-door' + (isOpen ? ' opened' : '') + (d === todayDoor ? ' today' : '') + '">' +
+        '<span class="door-num">' + d + '</span>' + (isOpen ? ADVENT_ICONS[d - 1] : '') + '</div>';
+    }
+    grid += '</div>';
+    openModal('<div class="modal-title">🎄 Advent Calendar</div>' + banner + grid +
+      '<p style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:12px;">A new door opens every day in December.</p>', true);
+  }
+  function ensureSnow_() {
+    if (document.getElementById('snowLayer')) return;
+    var layer = document.createElement('div');
+    layer.id = 'snowLayer';
+    layer.className = 'snow-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < 28; i++) {
+      var f = document.createElement('span');
+      f.className = 'snowflake';
+      f.textContent = '❄';
+      f.style.left = (Math.random() * 100) + '%';
+      f.style.fontSize = (10 + Math.random() * 14) + 'px';
+      f.style.animationDuration = (8 + Math.random() * 10) + 's';
+      f.style.animationDelay = (Math.random() * -18) + 's'; // negative delay = starts mid-fall, not all flakes bunched at the top
+      f.style.setProperty('--drift', (Math.random() * 60 - 30) + 'px');
+      layer.appendChild(f);
+    }
+    document.body.appendChild(layer);
+  }
+  function applySeasonTheme() {
+    var xmas = isXmasSeason();
+    document.body.classList.toggle('xmas-theme', xmas);
+    if (xmas) ensureSnow_();
+  }
+
   // ---------- School Lunch Menu — Kent Autumn/Winter Menu 2026-2027, a known 3-week rotating cycle ----------
   // The school's menu doesn't follow a simple every-3-weeks pattern (holidays skip weeks), so every
   // Monday's week number is taken straight off the published calendar rather than computed.
@@ -921,12 +1018,14 @@ document.addEventListener('click', () => {
     { id: 'term',     icon: '🎒', label: 'School Term', open: openTermModal,    preview: termPreview,    needsSetup: function () { return false; } },
     { id: 'heating',  icon: '🔥', label: 'Heating',   open: openHeatingModal,  preview: heatingPreview, needsSetup: function () { return heating.loaded && heating.current == null; }, badge: function () { return heating.hvacStatus === 'HEATING' ? '🔥 On' : ''; } },
     { id: 'meal',     icon: '🍽️', label: 'Meal Plan', open: openMealModal,     preview: mealPreview,   wide: true, needsSetup: function () { return !(window.config && window.config.mealPlanUrl); } },
-    { id: 'lunch',    icon: '🍱', label: 'Lunch Menu', open: openLunchModal,    preview: lunchPreview,  needsSetup: function () { return false; } }
+    { id: 'lunch',    icon: '🍱', label: 'Lunch Menu', open: openLunchModal,    preview: lunchPreview,  needsSetup: function () { return false; } },
+    { id: 'advent',   icon: '🎄', label: 'Christmas',  open: openAdventModal,   preview: adventPreview, seasonal: true, needsSetup: function () { return false; } }
   ];
   function renderTiles() {
     var grid = document.getElementById('tileGrid');
     grid.innerHTML = '';
     TILES.forEach(function (t, i) {
+      if (t.seasonal && !isXmasSeason()) return; // Christmas tile only shows itself 1 Dec – 1 Jan
       var btn = document.createElement('button');
       btn.className = 'tile' + (t.wide ? ' wide' : '');
       btn.setAttribute('data-tile', t.id);
@@ -984,6 +1083,7 @@ document.addEventListener('click', () => {
   }
   renderSmallTiles.animateNext = true; // the very first render gets a staggered entrance
 
+  applySeasonTheme();
   renderTiles();
   renderSmallTiles();
   renderDailyGist();
@@ -995,7 +1095,7 @@ document.addEventListener('click', () => {
   setInterval(function () { fetchCalendarEvents(function () { renderTiles(); }); }, 30 * 60 * 1000); // every 30 min — events don't change that often
   setInterval(function () { fetchMealToday(function () { renderTiles(); renderDailyGist(); }); }, 30 * 60 * 1000);
   setInterval(function () { fetchWeather(function () { renderTiles(); renderDailyGist(); }); }, 20 * 60 * 1000); // weather every 20 min
-  setInterval(renderSmallTiles, 60 * 60 * 1000); // refresh at the hour boundary so the bin warning-dot stays accurate
+  setInterval(function () { applySeasonTheme(); renderSmallTiles(); }, 60 * 60 * 1000); // hourly: picks up the 1 Dec / 2 Jan theme flip, and the bin warning-dot
   setInterval(renderDailyGist, 60 * 60 * 1000); // bin-day line only needs an hourly refresh
 })();
 </script>
