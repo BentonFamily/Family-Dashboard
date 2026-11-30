@@ -223,7 +223,24 @@
     .advent-door.opened { background: var(--surface); color: var(--fg); border-color: var(--r-green); font-size: 1.3rem; }
     .advent-door.today { border: 2px solid var(--r-red); box-shadow: 0 0 12px rgba(220,38,38,.45); animation: adventPulse 1.6s ease-in-out infinite; }
     @keyframes adventPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+    .advent-door.tappable { cursor: pointer; }
+    .advent-door.tappable:active { transform: scale(0.92); }
+    .advent-door.locked { opacity: 0.4; }
+    .advent-door.revealing { animation: doorReveal 0.42s ease; }
+    @keyframes doorReveal {
+      0%   { transform: scale(1) rotateY(0deg); }
+      45%  { transform: scale(1.18) rotateY(90deg); }
+      100% { transform: scale(1) rotateY(0deg); }
+    }
     .advent-door .door-num { position: absolute; top: 3px; left: 5px; font-size: 0.55rem; font-weight: 700; color: var(--muted); }
+    .confetti-piece {
+      position: fixed; top: 0; left: 0; width: 7px; height: 12px; pointer-events: none; z-index: 600;
+      opacity: .95; border-radius: 2px; animation-name: confettiFall; animation-timing-function: ease-out; animation-fill-mode: forwards;
+    }
+    @keyframes confettiFall {
+      0%   { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+      100% { transform: translate(var(--cx, 0px), var(--cy, 160px)) rotate(var(--cr, 360deg)); opacity: 0; }
+    }
   </style>
 </head>
 <body>
@@ -634,6 +651,73 @@ document.addEventListener('click', () => {
     if (info.phase === 'afterChristmas') return 'New Year in ' + info.daysToNewYear + ' day' + (info.daysToNewYear === 1 ? '' : 's');
     return '🎉 Happy New Year!';
   }
+  // Which doors the kids have actually tapped open, remembered per-device/per-browser (this tablet's
+  // own localStorage) — see the note sent alongside this file about what that does and doesn't cover
+  // across different devices. Keyed by year so each December starts with a fresh, empty calendar.
+  function adventStorageKey_() {
+    // ?xmasPreview test taps go in their own bucket, never the real year's — otherwise testing in
+    // November would write straight into the exact key the real December calendar uses.
+    var params = new URLSearchParams(location.search);
+    if (params.has('xmasPreview')) return 'adventOpened_preview';
+    return 'adventOpened_' + new Date().getFullYear();
+  }
+  var CONFETTI_COLORS = ['#e63946', '#2a9d8f', '#f4a261', '#e9c46a', '#457b9d', '#ffffff'];
+  function burstConfetti_(originEl) {
+    var rect = originEl.getBoundingClientRect();
+    var originX = rect.left + rect.width / 2;
+    var originY = rect.top + rect.height / 2;
+    for (var i = 0; i < 18; i++) {
+      var piece = document.createElement('span');
+      piece.className = 'confetti-piece';
+      piece.style.left = originX + 'px';
+      piece.style.top = originY + 'px';
+      piece.style.background = CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)];
+      var angle = Math.random() * Math.PI * 2;
+      var dist = 40 + Math.random() * 70;
+      piece.style.setProperty('--cx', (Math.cos(angle) * dist) + 'px');
+      piece.style.setProperty('--cy', (Math.sin(angle) * dist + 60) + 'px'); // nudged downward so it reads as falling, not just radiating outward
+      piece.style.setProperty('--cr', (Math.random() * 540) + 'deg');
+      piece.style.animationDuration = (700 + Math.random() * 400) + 'ms';
+      document.body.appendChild(piece);
+      (function (p) { setTimeout(function () { p.remove(); }, 1300); })(piece);
+    }
+  }
+  var adventAudioCtx_;
+  function playChime_() {
+    try {
+      adventAudioCtx_ = adventAudioCtx_ || new (window.AudioContext || window.webkitAudioContext)();
+      var ctx = adventAudioCtx_;
+      var now = ctx.currentTime;
+      [660, 880].forEach(function (freq, i) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        var t = now + i * 0.12;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.4);
+      });
+    } catch (e) {} // older/locked-down browsers without Web Audio just stay silent — never breaks the reveal itself
+  }
+  function getOpenedDoors_() {
+    try {
+      var raw = localStorage.getItem(adventStorageKey_());
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) { return []; }
+  }
+  function markDoorOpened_(d) {
+    try {
+      var opened = getOpenedDoors_();
+      if (opened.indexOf(d) === -1) {
+        opened.push(d);
+        localStorage.setItem(adventStorageKey_(), JSON.stringify(opened));
+      }
+    } catch (e) {}
+  }
   function openAdventModal() {
     var info = christmasInfo_();
     if (!info) { openModal('<div class="modal-title">🎄 Christmas</div><p style="color:var(--muted);text-align:center;">Back on 1 December!</p>'); return; }
@@ -642,17 +726,43 @@ document.addEventListener('click', () => {
       info.phase === 'christmas' ? '<p style="text-align:center;font-size:1.3rem;font-weight:700;margin:4px 0 14px;">🎄 Merry Christmas! 🎄</p>' :
       info.phase === 'afterChristmas' ? '<p style="text-align:center;font-size:1.15rem;font-weight:700;margin:4px 0 14px;">Hope you had a wonderful Christmas! ' + info.daysToNewYear + ' day' + (info.daysToNewYear === 1 ? '' : 's') + ' to New Year 🎉</p>' :
       '<p style="text-align:center;font-size:1.3rem;font-weight:700;margin:4px 0 14px;">🎉 Happy New Year! 🎉</p>';
-    var openedThrough = info.phase === 'advent' ? info.day : 24; // once past the 24th, every door stays open
-    var todayDoor = info.phase === 'advent' ? info.day : -1;
+    // Once Christmas itself has passed, there's no more suspense to protect — show the whole
+    // calendar completed rather than asking for 24 taps retroactively.
+    var pastAdvent = info.phase !== 'advent';
+    var todayDay = pastAdvent ? 24 : info.day;
+    var openedSet = getOpenedDoors_();
     var grid = '<div class="advent-grid">';
     for (var d = 1; d <= 24; d++) {
-      var isOpen = d <= openedThrough;
-      grid += '<div class="advent-door' + (isOpen ? ' opened' : '') + (d === todayDoor ? ' today' : '') + '">' +
-        '<span class="door-num">' + d + '</span>' + (isOpen ? ADVENT_ICONS[d - 1] : '') + '</div>';
+      var available = pastAdvent || d <= todayDay; // today's and any earlier missed day can still be opened
+      var manuallyOpened = openedSet.indexOf(d) !== -1;
+      var isOpened = pastAdvent || manuallyOpened;
+      var isToday = !pastAdvent && d === todayDay && !isOpened;
+      var cls = 'advent-door' + (isOpened ? ' opened' : '') + (isToday ? ' today' : '') + (available && !isOpened ? ' tappable' : '') + (!available ? ' locked' : '');
+      grid += '<div class="' + cls + '" data-day="' + d + '">' +
+        '<span class="door-num">' + d + '</span>' +
+        '<span class="door-icon">' + (isOpened ? ADVENT_ICONS[d - 1] : (available ? '🎁' : '')) + '</span>' +
+        '</div>';
     }
     grid += '</div>';
     openModal('<div class="modal-title">🎄 Advent Calendar</div>' + banner + grid +
-      '<p style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:12px;">A new door opens every day in December.</p>', true);
+      '<p style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:12px;">' +
+      (pastAdvent ? 'Doors opened all through December!' : 'Tap a gift to open today\'s door (or catch up on one you missed).') +
+      '</p>', true);
+    document.querySelectorAll('.advent-door.tappable').forEach(function (doorEl) {
+      doorEl.addEventListener('click', function () {
+        var d = parseInt(doorEl.getAttribute('data-day'), 10);
+        markDoorOpened_(d);
+        doorEl.classList.remove('tappable', 'today');
+        doorEl.classList.add('revealing');
+        playChime_();
+        setTimeout(function () {
+          doorEl.classList.remove('revealing');
+          doorEl.classList.add('opened');
+          doorEl.querySelector('.door-icon').textContent = ADVENT_ICONS[d - 1];
+          burstConfetti_(doorEl);
+        }, 210); // swap mid-flip, at the 90°-rotated point, so the icon change itself stays hidden
+      });
+    });
   }
   function ensureSnow_() {
     if (document.getElementById('snowLayer')) return;
@@ -1030,7 +1140,12 @@ document.addEventListener('click', () => {
     { id: 'heating',  icon: '🔥', label: 'Heating',   open: openHeatingModal,  preview: heatingPreview, needsSetup: function () { return heating.loaded && heating.current == null; }, badge: function () { return heating.hvacStatus === 'HEATING' ? '🔥 On' : ''; } },
     { id: 'meal',     icon: '🍽️', label: 'Meal Plan', open: openMealModal,     preview: mealPreview,   wide: true, needsSetup: function () { return !(window.config && window.config.mealPlanUrl); } },
     { id: 'lunch',    icon: '🍱', label: 'Lunch Menu', open: openLunchModal,    preview: lunchPreview,  needsSetup: function () { return false; } },
-    { id: 'advent',   icon: '🎄', label: 'Christmas',  open: openAdventModal,   preview: adventPreview, seasonal: true, needsSetup: function () { return false; } }
+    { id: 'advent',   icon: '🎄', label: 'Christmas',  open: openAdventModal,   preview: adventPreview, seasonal: true, needsSetup: function () { return false; },
+      badge: function () {
+        var info = christmasInfo_();
+        if (info && info.phase === 'advent' && info.daysLeft <= 3) return '🎁 ' + info.daysLeft + ' left!';
+        return '';
+      } }
   ];
   function renderTiles() {
     var grid = document.getElementById('tileGrid');
