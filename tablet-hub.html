@@ -682,27 +682,6 @@ document.addEventListener('click', () => {
       (function (p) { setTimeout(function () { p.remove(); }, 1300); })(piece);
     }
   }
-  var adventAudioCtx_;
-  function playChime_() {
-    try {
-      adventAudioCtx_ = adventAudioCtx_ || new (window.AudioContext || window.webkitAudioContext)();
-      var ctx = adventAudioCtx_;
-      var now = ctx.currentTime;
-      [660, 880].forEach(function (freq, i) {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        var t = now + i * 0.12;
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.4);
-      });
-    } catch (e) {} // older/locked-down browsers without Web Audio just stay silent — never breaks the reveal itself
-  }
   function getOpenedDoors_() {
     try {
       var raw = localStorage.getItem(adventStorageKey_());
@@ -749,19 +728,22 @@ document.addEventListener('click', () => {
       (pastAdvent ? 'Doors opened all through December!' : 'Tap a gift to open today\'s door (or catch up on one you missed).') +
       '</p>', true);
     document.querySelectorAll('.advent-door.tappable').forEach(function (doorEl) {
-      doorEl.addEventListener('click', function () {
+      function handleOpen() {
+        // Removing the CSS classes alone doesn't stop clicks firing — the listener itself has to go,
+        // or a second tap during/after the reveal re-triggers the whole animation and confetti again.
+        doorEl.removeEventListener('click', handleOpen);
         var d = parseInt(doorEl.getAttribute('data-day'), 10);
         markDoorOpened_(d);
         doorEl.classList.remove('tappable', 'today');
         doorEl.classList.add('revealing');
-        playChime_();
         setTimeout(function () {
           doorEl.classList.remove('revealing');
           doorEl.classList.add('opened');
           doorEl.querySelector('.door-icon').textContent = ADVENT_ICONS[d - 1];
           burstConfetti_(doorEl);
         }, 210); // swap mid-flip, at the 90°-rotated point, so the icon change itself stays hidden
-      });
+      }
+      doorEl.addEventListener('click', handleOpen);
     });
   }
   function ensureSnow_() {
