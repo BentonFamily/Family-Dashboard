@@ -61,13 +61,17 @@
       padding: 2px 7px; border-radius: 999px; background: var(--surface-sunken); color: var(--muted);
     }
     .day-meal .empty { color: var(--muted); font-style: italic; }
+    .day-meal .suggested-tag {
+      display: inline-block; margin-top: 4px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.03em;
+      padding: 2px 7px; border-radius: 999px; background: var(--r-violet); color: #fff;
+    }
     .day-edit-btn {
       border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--fg);
       border-radius: 999px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; align-self: flex-start;
     }
     .day-edit-btn:hover { background: var(--border); }
 
-    .generate-row { display: flex; justify-content: center; margin-top: 22px; }
+    .generate-row { display: flex; justify-content: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
 
     /* ---- Recipe library ---- */
     .recipe-grid {
@@ -175,6 +179,7 @@
     </div>
     <div class="plan-grid" id="planGrid"></div>
     <div class="generate-row">
+      <button class="add-btn" id="suggestWeekBtn">🎲 Suggest meals for empty days</button>
       <button class="add-btn" id="generateListBtn">🛒 Generate shopping list for this week</button>
     </div>
   </section>
@@ -529,6 +534,59 @@ setInitialTheme();
         document.querySelector('.tab-btn[data-view="shopping"]').click();
       }
     });
+  });
+
+  // ---------- Suggest meals for empty days ----------
+  // Fills in only the days that have nothing planned yet — anything you've already chosen
+  // yourself (recipe or custom) is left exactly as it is. Picks are random, preferring a
+  // recipe not already used elsewhere in the same week so you don't get the same thing twice,
+  // but falls back to repeats if the library's too small to avoid that entirely.
+  //
+  // Safety filter: the whole family eats off one dinner plan, and one of you is coeliac, so
+  // auto-suggestion only ever picks from recipes explicitly tagged gluten-free in Dietary Tags
+  // (tag it "GF" or "Gluten-Free" — case doesn't matter). A recipe with no such tag is treated
+  // as NOT safe to auto-suggest, even if it looks like it probably is — better to under-suggest
+  // than to guess wrong on this one. You can still put an untagged recipe on a specific day
+  // yourself via the day modal; this filter only affects the random auto-fill.
+  function isGlutenFreeTagged_(r) {
+    var tags = (r.dietary || '').toLowerCase().split(',').map(function (t) { return t.trim(); });
+    return tags.indexOf('gf') > -1 || tags.indexOf('gluten-free') > -1 || tags.indexOf('gluten free') > -1;
+  }
+  document.getElementById('suggestWeekBtn').addEventListener('click', function () {
+    var emptyDays = DAY_ORDER.filter(function (day, i) {
+      var entry = planDays[i];
+      return !entry || (!entry.recipeId && !entry.customText);
+    });
+    if (!emptyDays.length) { showToast('Every day this week already has something planned'); return; }
+    if (!recipes.length) { showToast('Add a few recipes first — the library’s empty'); return; }
+
+    var gfPool = recipes.filter(isGlutenFreeTagged_);
+    if (!gfPool.length) {
+      showToast('No recipes are tagged GF yet — edit a recipe and add "GF" to Dietary Tags so suggestions are safe to auto-fill');
+      return;
+    }
+
+    var usedThisWeek = planDays.filter(function (e) { return e && e.recipeId; }).map(function (e) { return e.recipeId; });
+    function pickOne() {
+      var available = gfPool.filter(function (r) { return usedThisWeek.indexOf(r.id) < 0; });
+      var choices = available.length ? available : gfPool;
+      var chosen = choices[Math.floor(Math.random() * choices.length)];
+      usedThisWeek.push(chosen.id);
+      return chosen;
+    }
+    function next(i) {
+      if (i >= emptyDays.length) {
+        showToast('Suggested ' + emptyDays.length + ' meal' + (emptyDays.length === 1 ? '' : 's') + ' — tweak any you fancy');
+        loadPlanner(renderPlanner);
+        return;
+      }
+      var day = emptyDays[i];
+      var chosen = pickOne();
+      postAction({ action: 'mealplanDay', weekStart: toISODate(currentMonday), day: day, recipeId: chosen.id }, function () {
+        next(i + 1); // keep going even if one call fails, so one bad day doesn't stall the rest
+      });
+    }
+    next(0);
   });
 
   function changeWeek(delta) {
