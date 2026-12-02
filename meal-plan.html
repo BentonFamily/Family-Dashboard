@@ -204,6 +204,10 @@
       <input type="text" id="manualItemInput" placeholder="Add an item by hand (e.g. washing up liquid)">
       <button class="pill-btn primary" id="manualItemAddBtn">Add</button>
     </div>
+    <div class="generate-row" style="margin-top:0;margin-bottom:16px;">
+      <button class="add-btn" id="copyListBtn">📋 Copy list for any supermarket app</button>
+      <button class="add-btn" id="clearListBtn">🗑️ Clear this week's list</button>
+    </div>
     <ul class="shop-list" id="shopList"></ul>
   </section>
 </div>
@@ -214,25 +218,16 @@
 
 <div class="toast" id="toast"></div>
 
-<button class="toggle-mode" id="modeToggle">🌙</button>
-
 <script>
-/* ========== Theme (same "theme" key + OS-aware default as index/spellings) ========== */
-const modeBtn = document.getElementById('modeToggle');
+/* ========== Theme (same "theme" key + OS-aware default as index/other pages) ==========
+   No toggle button here on purpose — this page just follows whatever theme
+   is already set elsewhere in the dashboard (or the OS preference if
+   nothing's been set yet), rather than having its own independent control. */
 function setInitialTheme(){
   const stored = localStorage.getItem('theme');
   const dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.body.classList.toggle('dark', dark);
-  modeBtn.textContent = dark ? '☀️' : '🌙';
-  modeBtn.classList.toggle('sun', dark);
 }
-modeBtn.onclick = () => {
-  const dark = !document.body.classList.contains('dark');
-  document.body.classList.toggle('dark', dark);
-  localStorage.setItem('theme', dark ? 'dark' : 'light');
-  modeBtn.textContent = dark ? '☀️' : '🌙';
-  modeBtn.classList.toggle('sun', dark);
-};
 setInitialTheme();
 </script>
 
@@ -652,6 +647,67 @@ setInitialTheme();
   });
   document.getElementById('manualItemInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') document.getElementById('manualItemAddBtn').click();
+  });
+
+  // Plain-text export, deliberately store-agnostic: one item per line, no
+  // bullets/emoji/recipe notes, just the item text as already shown in the
+  // list (quantities like "Sausages (16)" included as-is). This is meant to
+  // paste straight into Sainsbury's SmartLists, the Pepesto app, or any
+  // other "paste a list" tool — nothing here ties it to one supermarket.
+  document.getElementById('copyListBtn').addEventListener('click', function () {
+    var lines = shopItems
+      .filter(function (item) { return !item.checked; })
+      .map(function (item) { return item.itemText; })
+      .filter(Boolean)
+      .sort(function (a, b) { return a.localeCompare(b); });
+
+    if (!lines.length) {
+      showToast('Nothing left to copy — list is empty or all ticked off');
+      return;
+    }
+
+    var text = lines.join('\n');
+    var done = function () { showToast('Copied ' + lines.length + ' item' + (lines.length === 1 ? '' : 's') + ' — paste into any shopping app'); };
+    var fail = function () { showToast('Could not copy — select and copy the list manually'); };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fail);
+    } else {
+      // Fallback for contexts without the async Clipboard API
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy') ? done() : fail();
+      } catch (e) {
+        fail();
+      }
+      document.body.removeChild(ta);
+    }
+  });
+
+  // Full reset for the current week - both recipe-derived and manually
+  // added items, checked or not. Meant for moving on to a new week without
+  // having to untick or delete things by hand on the tablet.
+  document.getElementById('clearListBtn').addEventListener('click', function () {
+    if (!shopItems.length) {
+      showToast('Already empty for this week');
+      return;
+    }
+    if (!window.confirm('Clear all ' + shopItems.length + ' item' + (shopItems.length === 1 ? '' : 's') + ' from this week\'s shopping list? This can\'t be undone.')) {
+      return;
+    }
+    postAction({ action: 'clearShoppingList', weekStart: toISODate(currentMonday) }, function (ok) {
+      if (ok) {
+        showToast('Shopping list cleared for this week');
+        loadShopping(renderShopping);
+      } else {
+        showToast('Could not clear the list — try again');
+      }
+    });
   });
 
   // ---------- Small helper ----------
