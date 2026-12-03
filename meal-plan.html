@@ -498,7 +498,7 @@ setInitialTheme();
   function dayCardPointerDown(e) {
     if (e.target.closest('.day-edit-btn')) return; // let the Edit button behave normally
     var card = e.currentTarget;
-    dragState = { card: card, day: card.dataset.day, startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId };
+    dragState = { card: card, day: card.dataset.day, startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId, target: null };
     card.setPointerCapture(e.pointerId);
     card.addEventListener('pointermove', dayCardPointerMove);
     card.addEventListener('pointerup', dayCardPointerUp);
@@ -513,9 +513,15 @@ setInitialTheme();
     dragState.card.style.pointerEvents = 'none';
     var under = document.elementFromPoint(e.clientX, e.clientY);
     dragState.card.style.pointerEvents = '';
-    var target = under && under.closest('.day-card');
-    document.querySelectorAll('.day-card.drop-target').forEach(function (c) { if (c !== target) c.classList.remove('drop-target'); });
-    if (target && target !== dragState.card) target.classList.add('drop-target');
+    var hovered = under && under.closest('.day-card');
+    if (hovered === dragState.card) hovered = null;
+    // Remember this as the drop target now, while hit-testing is reliable -
+    // release-time coordinates/hit-testing turned out not to be trustworthy
+    // on every device, so pointerup just acts on whatever was last highlighted
+    // here rather than re-checking what's under the finger at that instant.
+    dragState.target = hovered;
+    document.querySelectorAll('.day-card.drop-target').forEach(function (c) { if (c !== hovered) c.classList.remove('drop-target'); });
+    if (hovered) hovered.classList.add('drop-target');
   }
   function dayCardCleanup() {
     if (!dragState) return;
@@ -531,17 +537,9 @@ setInitialTheme();
   }
   function dayCardPointerUp(e) {
     if (!dragState) return;
-    var card = dragState.card;
-    // Hide the dragged tile from hit-testing first - otherwise, since it's still
-    // visually sitting over the drop point, elementFromPoint finds itself rather
-    // than whatever's underneath, and the swap never fires.
-    card.style.pointerEvents = 'none';
-    var under = document.elementFromPoint(e.clientX, e.clientY);
-    card.style.pointerEvents = '';
-    var target = under && under.closest('.day-card');
-    var wasMoved = dragState.moved, sourceDay = dragState.day;
+    var wasMoved = dragState.moved, sourceDay = dragState.day, target = dragState.target;
     dayCardCleanup();
-    if (wasMoved && target && target.dataset.day !== sourceDay) swapPlannedDays(sourceDay, target.dataset.day);
+    if (wasMoved && target) swapPlannedDays(sourceDay, target.dataset.day);
   }
   function dayCardPointerCancel() { dayCardCleanup(); }
   function attachDaySwap() {
