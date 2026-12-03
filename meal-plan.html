@@ -531,7 +531,13 @@ setInitialTheme();
   }
   function dayCardPointerUp(e) {
     if (!dragState) return;
+    var card = dragState.card;
+    // Hide the dragged tile from hit-testing first - otherwise, since it's still
+    // visually sitting over the drop point, elementFromPoint finds itself rather
+    // than whatever's underneath, and the swap never fires.
+    card.style.pointerEvents = 'none';
     var under = document.elementFromPoint(e.clientX, e.clientY);
+    card.style.pointerEvents = '';
     var target = under && under.closest('.day-card');
     var wasMoved = dragState.moved, sourceDay = dragState.day;
     dayCardCleanup();
