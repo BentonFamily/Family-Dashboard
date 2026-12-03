@@ -70,6 +70,18 @@
       border-radius: 999px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; align-self: flex-start;
     }
     .day-edit-btn:hover { background: var(--border); }
+    .day-edit-btn { cursor: pointer; }
+
+    /* ---- Drag-and-drop day swap ----
+       Whole card is a drag handle (touch-action:none so a tablet doesn't
+       try to scroll the page while you're dragging a tile). A small grip
+       icon in the corner is just a visual hint that it's draggable. */
+    .day-card { position: relative; cursor: grab; user-select: none; touch-action: none; }
+    .day-card.dragging { opacity: .55; box-shadow: 0 10px 24px rgba(0,0,0,.28); z-index: 50; cursor: grabbing; }
+    .day-card.drop-target { box-shadow: 0 0 0 3px var(--r-green) inset; }
+    .day-card .drag-handle {
+      position: absolute; top: 10px; right: 10px; font-size: 0.95rem; color: var(--muted); line-height: 1;
+    }
 
     .generate-row { display: flex; justify-content: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
 
@@ -463,6 +475,7 @@ setInitialTheme();
       }
       return '' +
         '<div class="day-card" data-day="' + day + '">' +
+          '<span class="drag-handle" title="Drag to swap with another day" aria-hidden="true">⠿</span>' +
           '<div class="day-name">' + DAY_FULL[day] + '<br><span style="font-weight:400;color:var(--muted);font-size:0.78rem;">' + dateLabel + '</span></div>' +
           '<div class="day-meal">' + body + '</div>' +
           '<button class="day-edit-btn" data-day="' + day + '">Edit</button>' +
@@ -471,6 +484,74 @@ setInitialTheme();
 
     grid.querySelectorAll('.day-edit-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { openDayModal(btn.dataset.day); });
+    });
+    attachDaySwap();
+  }
+
+  // ---------- Drag-and-drop day swap ----------
+  // Picks up a whole day card (mouse or touch, via Pointer Events rather than
+  // the native HTML5 drag API - that one barely works on tablets/touchscreens)
+  // and dropping it on another day swaps what's planned for the two days.
+  // No backend change needed: it's just two mealplanDay saves, each day
+  // taking on the other's recipe/custom text/notes.
+  var dragState = null;
+  function dayCardPointerDown(e) {
+    if (e.target.closest('.day-edit-btn')) return; // let the Edit button behave normally
+    var card = e.currentTarget;
+    dragState = { card: card, day: card.dataset.day, startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId };
+    card.setPointerCapture(e.pointerId);
+    card.addEventListener('pointermove', dayCardPointerMove);
+    card.addEventListener('pointerup', dayCardPointerUp);
+    card.addEventListener('pointercancel', dayCardPointerCancel);
+  }
+  function dayCardPointerMove(e) {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    var dx = e.clientX - dragState.startX, dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    if (!dragState.moved) { dragState.moved = true; dragState.card.classList.add('dragging'); }
+    dragState.card.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    dragState.card.style.pointerEvents = 'none';
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    dragState.card.style.pointerEvents = '';
+    var target = under && under.closest('.day-card');
+    document.querySelectorAll('.day-card.drop-target').forEach(function (c) { if (c !== target) c.classList.remove('drop-target'); });
+    if (target && target !== dragState.card) target.classList.add('drop-target');
+  }
+  function dayCardCleanup() {
+    if (!dragState) return;
+    var card = dragState.card;
+    card.removeEventListener('pointermove', dayCardPointerMove);
+    card.removeEventListener('pointerup', dayCardPointerUp);
+    card.removeEventListener('pointercancel', dayCardPointerCancel);
+    card.classList.remove('dragging');
+    card.style.transform = '';
+    card.style.pointerEvents = '';
+    document.querySelectorAll('.day-card.drop-target').forEach(function (c) { c.classList.remove('drop-target'); });
+    dragState = null;
+  }
+  function dayCardPointerUp(e) {
+    if (!dragState) return;
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    var target = under && under.closest('.day-card');
+    var wasMoved = dragState.moved, sourceDay = dragState.day;
+    dayCardCleanup();
+    if (wasMoved && target && target.dataset.day !== sourceDay) swapPlannedDays(sourceDay, target.dataset.day);
+  }
+  function dayCardPointerCancel() { dayCardCleanup(); }
+  function attachDaySwap() {
+    document.querySelectorAll('.day-card').forEach(function (card) {
+      card.addEventListener('pointerdown', dayCardPointerDown);
+    });
+  }
+  function swapPlannedDays(dayA, dayB) {
+    var a = planDays[DAY_ORDER.indexOf(dayA)] || {};
+    var b = planDays[DAY_ORDER.indexOf(dayB)] || {};
+    var weekStart = toISODate(currentMonday);
+    postAction({ action: 'mealplanDay', weekStart: weekStart, day: dayA, recipeId: b.recipeId || '', customText: b.customText || '', notes: b.notes || '' }, function (ok1) {
+      postAction({ action: 'mealplanDay', weekStart: weekStart, day: dayB, recipeId: a.recipeId || '', customText: a.customText || '', notes: a.notes || '' }, function (ok2) {
+        showToast(ok1 && ok2 ? (DAY_FULL[dayA] + ' and ' + DAY_FULL[dayB] + ' swapped') : 'Could not swap - try again');
+        loadPlanner(renderPlanner);
+      });
     });
   }
   function openDayModal(day) {
