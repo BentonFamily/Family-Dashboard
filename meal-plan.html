@@ -65,12 +65,19 @@
       display: inline-block; margin-top: 4px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.03em;
       padding: 2px 7px; border-radius: 999px; background: var(--r-violet); color: #fff;
     }
+    .day-actions { display: flex; gap: 6px; align-self: flex-start; }
     .day-edit-btn {
       border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--fg);
-      border-radius: 999px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; align-self: flex-start;
+      border-radius: 999px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer;
     }
     .day-edit-btn:hover { background: var(--border); }
     .day-edit-btn { cursor: pointer; }
+    .day-reset-btn {
+      border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--r-red);
+      border-radius: 999px; width: 28px; height: 28px; padding: 0; font-size: 0.85rem; line-height: 1;
+      cursor: pointer; flex: none;
+    }
+    .day-reset-btn:hover { background: var(--border); }
 
     /* ---- Drag-and-drop day swap ----
        Whole card is a drag handle (touch-action:none so a tablet doesn't
@@ -173,11 +180,15 @@
       background: var(--bg); color: var(--fg); font-size: 0.9rem; resize: vertical;
     }
     .modal .actions { margin-top: 18px; display: flex; gap: 10px; justify-content: flex-end; }
+    .modal .actions button {
+      border-radius: 999px; padding: 10px 20px; font-size: 0.88rem; font-weight: 700; cursor: pointer; border: none;
+    }
     .modal .actions button.save { background: var(--r-green); color: #fff; }
     .modal .actions button.save:hover { opacity: .88; }
     .modal .actions button.cancel {
       border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--fg);
     }
+    .modal .actions button.cancel:hover { background: var(--border); }
     .modal .radio-row { display: flex; gap: 14px; margin-top: 8px; }
     .modal .radio-row label { display: flex; align-items: center; gap: 6px; font-weight: 600; margin: 0; font-size: 0.86rem; }
     .modal .radio-row input[type="radio"] { width: auto; }
@@ -501,17 +512,32 @@ setInitialTheme();
       } else {
         body = '<div class="empty">Nothing planned</div>';
       }
+      var hasPlan = !!(entry.recipeId || entry.customText || entry.notes);
       return '' +
         '<div class="day-card" data-day="' + day + '">' +
           '<span class="drag-handle" title="Drag to swap with another day" aria-hidden="true">⠿</span>' +
           '<div class="day-name">' + DAY_FULL[day] + '<br><span style="font-weight:400;color:var(--muted);font-size:0.78rem;">' + dateLabel + '</span></div>' +
           '<div class="day-meal">' + body + '</div>' +
-          '<button class="day-edit-btn" data-day="' + day + '">Edit</button>' +
+          '<div class="day-actions">' +
+            '<button class="day-edit-btn" data-day="' + day + '">Edit</button>' +
+            (hasPlan ? '<button class="day-reset-btn" data-day="' + day + '" title="Reset ' + DAY_FULL[day] + '">↺</button>' : '') +
+          '</div>' +
         '</div>';
     }).join('');
 
     grid.querySelectorAll('.day-edit-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { openDayModal(btn.dataset.day); });
+    });
+    // Reset sits right on the card front, next to Edit - resetting a day
+    // shouldn't need opening the modal first just to find the button.
+    grid.querySelectorAll('.day-reset-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var day = btn.dataset.day;
+        if (!window.confirm('Clear what\'s planned for ' + DAY_FULL[day] + '?')) return;
+        resetPlannedDay(day, function (ok) {
+          if (ok) showToast(DAY_FULL[day] + ' reset');
+        });
+      });
     });
     attachDaySwap();
   }
@@ -524,7 +550,7 @@ setInitialTheme();
   // taking on the other's recipe/custom text/notes.
   var dragState = null;
   function dayCardPointerDown(e) {
-    if (e.target.closest('.day-edit-btn')) return; // let the Edit button behave normally
+    if (e.target.closest('.day-edit-btn') || e.target.closest('.day-reset-btn')) return; // let these buttons behave normally
     var card = e.currentTarget;
     dragState = { card: card, day: card.dataset.day, startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId, target: null };
     card.setPointerCapture(e.pointerId);
@@ -607,7 +633,6 @@ setInitialTheme();
       '</div>' +
       '<label>Notes</label><textarea id="dNotes" rows="2">' + escapeHtml(entry.notes || '') + '</textarea>' +
       '<div class="actions">' +
-        (entry.recipeId || entry.customText || entry.notes ? '<button class="cancel" id="dReset" style="margin-right:auto;color:var(--r-red);">↺ Reset day</button>' : '') +
         '<button class="cancel" id="dCancel">Cancel</button>' +
         '<button class="save" id="dSave">Save</button>' +
       '</div>'
@@ -619,15 +644,6 @@ setInitialTheme();
       });
     });
     document.getElementById('dCancel').addEventListener('click', closeModal);
-    var resetBtn = document.getElementById('dReset');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function () {
-        if (!window.confirm('Clear what\'s planned for ' + DAY_FULL[day] + '?')) return;
-        resetPlannedDay(day, function (ok) {
-          if (ok) { closeModal(); showToast(DAY_FULL[day] + ' reset'); }
-        });
-      });
-    }
     document.getElementById('dSave').addEventListener('click', function () {
       var chosenMode = document.querySelector('input[name="dayMode"]:checked').value;
       var payload = {
