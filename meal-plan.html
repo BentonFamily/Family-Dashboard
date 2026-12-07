@@ -116,6 +116,10 @@
       flex: 1; min-width: 160px; padding: 10px 14px; border-radius: 999px;
       border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); font-size: 0.9rem;
     }
+    .shop-add-row select {
+      padding: 10px 14px; border-radius: 999px; flex: none;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); font-size: 0.9rem;
+    }
     ul.shop-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
     .shop-item {
       display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border);
@@ -131,6 +135,24 @@
     }
     .shop-item .del-btn { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 1rem; flex: none; }
     .shop-item .del-btn:hover { color: var(--r-red); }
+    .shop-item .cat-select {
+      font-size: 0.68rem; font-weight: 700; padding: 3px 6px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--muted); flex: none; max-width: 128px;
+    }
+
+    /* ---- Shopping list: 4-way sort (Caroline's paper quadrants) ---- */
+    .shop-section-head {
+      font-family: var(--font-display); font-weight: 800; font-size: 0.95rem;
+      padding: 6px 4px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;
+      border-bottom: 2px solid var(--border-strong);
+    }
+    .shop-section-count {
+      font-size: 0.7rem; font-weight: 700; color: var(--muted); background: var(--surface-sunken);
+      border-radius: 999px; padding: 1px 8px;
+    }
+    .shop-section-list { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .shop-section-empty { color: var(--muted); font-style: italic; font-size: 0.82rem; padding: 4px 4px 2px; }
+    .shop-section + .shop-section { margin-top: 16px; }
 
     /* ---- Modal ---- */
     .overlay {
@@ -193,6 +215,7 @@
     <div class="generate-row">
       <button class="add-btn" id="suggestWeekBtn">🎲 Suggest meals for empty days</button>
       <button class="add-btn" id="generateListBtn">🛒 Generate shopping list for this week</button>
+      <button class="add-btn" id="resetWeekBtn" style="color:var(--r-red);">↺ Reset whole week</button>
     </div>
   </section>
 
@@ -214,6 +237,7 @@
     </div>
     <div class="shop-add-row">
       <input type="text" id="manualItemInput" placeholder="Add an item by hand (e.g. washing up liquid)">
+      <select id="manualItemCategory" title="Section — leave on Auto to guess"></select>
       <button class="pill-btn primary" id="manualItemAddBtn">Add</button>
     </div>
     <div class="generate-row" style="margin-top:0;margin-bottom:16px;">
@@ -249,6 +273,10 @@ setInitialTheme();
 
   var DAY_ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var DAY_FULL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+  // Must match SHOPPING_CATEGORIES_ in ChoreLogic.gs exactly (same strings,
+  // same order) - this is the 4-way split Caroline already sorts her paper
+  // list into, and the order here is also the display order on the page.
+  var SHOPPING_CATEGORIES = ['Chilled', 'Frozen & Sundries', 'Dry & Canned Goods', 'Fruit & Veg'];
 
   function baseUrl() {
     var base = (window.config && window.config.mealPlanUrl) ? String(window.config.mealPlanUrl) : '';
@@ -579,6 +607,7 @@ setInitialTheme();
       '</div>' +
       '<label>Notes</label><textarea id="dNotes" rows="2">' + escapeHtml(entry.notes || '') + '</textarea>' +
       '<div class="actions">' +
+        (entry.recipeId || entry.customText || entry.notes ? '<button class="cancel" id="dReset" style="margin-right:auto;color:var(--r-red);">↺ Reset day</button>' : '') +
         '<button class="cancel" id="dCancel">Cancel</button>' +
         '<button class="save" id="dSave">Save</button>' +
       '</div>'
@@ -590,6 +619,15 @@ setInitialTheme();
       });
     });
     document.getElementById('dCancel').addEventListener('click', closeModal);
+    var resetBtn = document.getElementById('dReset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        if (!window.confirm('Clear what\'s planned for ' + DAY_FULL[day] + '?')) return;
+        resetPlannedDay(day, function (ok) {
+          if (ok) { closeModal(); showToast(DAY_FULL[day] + ' reset'); }
+        });
+      });
+    }
     document.getElementById('dSave').addEventListener('click', function () {
       var chosenMode = document.querySelector('input[name="dayMode"]:checked').value;
       var payload = {
@@ -606,6 +644,14 @@ setInitialTheme();
     });
   }
 
+  /** Clears one day's plan (recipe, custom text and notes all blanked). */
+  function resetPlannedDay(day, cb) {
+    postAction({ action: 'mealplanDay', weekStart: toISODate(currentMonday), day: day, recipeId: '', customText: '', notes: '' }, function (ok) {
+      loadPlanner(renderPlanner);
+      cb && cb(ok);
+    });
+  }
+
   document.getElementById('generateListBtn').addEventListener('click', function () {
     postAction({ action: 'generateShoppingList', weekStart: toISODate(currentMonday) }, function (ok) {
       if (ok) {
@@ -614,6 +660,29 @@ setInitialTheme();
         document.querySelector('.tab-btn[data-view="shopping"]').click();
       }
     });
+  });
+
+  // ---------- Reset whole week ----------
+  // Clears every day's plan for the week in view - meant for when the
+  // random suggestions aren't what you want and it's easier to wipe the
+  // slate than edit all 7 days one at a time. Same mealplanDay save as a
+  // single day's "Reset day", just looped across all 7.
+  document.getElementById('resetWeekBtn').addEventListener('click', function () {
+    var anyPlanned = planDays.some(function (e) { return e && (e.recipeId || e.customText); });
+    if (!anyPlanned) { showToast('This week is already empty'); return; }
+    if (!window.confirm('Clear all 7 days for this week? This can\'t be undone.')) return;
+    var weekStart = toISODate(currentMonday);
+    function next(i) {
+      if (i >= DAY_ORDER.length) {
+        showToast('Week reset');
+        loadPlanner(renderPlanner);
+        return;
+      }
+      postAction({ action: 'mealplanDay', weekStart: weekStart, day: DAY_ORDER[i], recipeId: '', customText: '', notes: '' }, function () {
+        next(i + 1); // keep going even if one call fails, so one bad day doesn't stall the rest
+      });
+    }
+    next(0);
   });
 
   // ---------- Suggest meals for empty days ----------
@@ -688,6 +757,31 @@ setInitialTheme();
       cb && cb();
     });
   }
+  /** One <li> for a single shopping item - shared by every category section. */
+  function renderShopItemLi(item) {
+    return '' +
+      '<li class="shop-item' + (item.checked ? ' checked' : '') + '" data-id="' + escapeHtml(item.id) + '">' +
+        '<input type="checkbox" ' + (item.checked ? 'checked' : '') + '>' +
+        '<div style="flex:1;">' +
+          '<div class="item-text">' + escapeHtml(item.itemText) + '</div>' +
+          (item.detail ? '<div class="item-detail">' + escapeHtml(item.detail) + '</div>' : '') +
+        '</div>' +
+        '<span class="source-tag">' + (item.source === 'manual' ? 'Added' : 'Recipe') + '</span>' +
+        '<select class="cat-select" title="Move to a different section">' +
+          SHOPPING_CATEGORIES.map(function (c) {
+            return '<option value="' + escapeHtml(c) + '"' + (c === item.category ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
+          }).join('') +
+        '</select>' +
+        '<button class="del-btn" title="Remove">✕</button>' +
+      '</li>';
+  }
+
+  // Sorted into the same 4 sections Caroline already draws on paper -
+  // Chilled / Frozen & Sundries / Dry & Canned Goods / Fruit & Veg - rather
+  // than one flat list. Every item carries a best-guess category from the
+  // backend already; the per-item dropdown is there for whenever that guess
+  // is wrong, since no automatic sort is going to get every single item
+  // right (what shelf chorizo lives on is a judgement call either way).
   function renderShopping() {
     renderWeekLabels();
     var list = document.getElementById('shopList');
@@ -695,16 +789,21 @@ setInitialTheme();
       list.innerHTML = '<div class="empty-state">No items yet — generate from the planner, or add one by hand.</div>';
       return;
     }
-    list.innerHTML = shopItems.map(function (item) {
+    var byCategory = {};
+    SHOPPING_CATEGORIES.forEach(function (c) { byCategory[c] = []; });
+    shopItems.forEach(function (item) {
+      var cat = SHOPPING_CATEGORIES.indexOf(item.category) > -1 ? item.category : SHOPPING_CATEGORIES[SHOPPING_CATEGORIES.length - 1];
+      byCategory[cat].push(item);
+    });
+
+    list.innerHTML = SHOPPING_CATEGORIES.map(function (cat) {
+      var items = byCategory[cat];
       return '' +
-        '<li class="shop-item' + (item.checked ? ' checked' : '') + '" data-id="' + escapeHtml(item.id) + '">' +
-          '<input type="checkbox" ' + (item.checked ? 'checked' : '') + '>' +
-          '<div style="flex:1;">' +
-            '<div class="item-text">' + escapeHtml(item.itemText) + '</div>' +
-            (item.detail ? '<div class="item-detail">' + escapeHtml(item.detail) + '</div>' : '') +
-          '</div>' +
-          '<span class="source-tag">' + (item.source === 'manual' ? 'Added' : 'Recipe') + '</span>' +
-          '<button class="del-btn" title="Remove">✕</button>' +
+        '<li class="shop-section">' +
+          '<div class="shop-section-head">' + escapeHtml(cat) + '<span class="shop-section-count">' + items.length + '</span></div>' +
+          (items.length
+            ? '<ul class="shop-section-list">' + items.map(renderShopItemLi).join('') + '</ul>'
+            : '<div class="shop-section-empty">Nothing here</div>') +
         '</li>';
     }).join('');
 
@@ -720,14 +819,29 @@ setInitialTheme();
           if (ok) loadShopping(renderShopping);
         });
       });
+      li.querySelector('.cat-select').addEventListener('change', function () {
+        postAction({ action: 'setShoppingItemCategory', itemId: id, category: this.value }, function (ok) {
+          if (ok) loadShopping(renderShopping);
+        });
+      });
     });
   }
+
+  // Manual-add category select: "Auto" (blank) lets the backend guess from
+  // the item text, same as a recipe-derived line does; any other choice
+  // overrides that guess from the start.
+  (function populateManualItemCategory() {
+    var sel = document.getElementById('manualItemCategory');
+    sel.innerHTML = '<option value="">Auto</option>' +
+      SHOPPING_CATEGORIES.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('');
+  })();
   document.getElementById('manualItemAddBtn').addEventListener('click', function () {
     var input = document.getElementById('manualItemInput');
+    var categorySelect = document.getElementById('manualItemCategory');
     var text = input.value.trim();
     if (!text) return;
-    postAction({ action: 'shoppingItem', weekStart: toISODate(currentMonday), itemText: text }, function (ok) {
-      if (ok) { input.value = ''; loadShopping(renderShopping); }
+    postAction({ action: 'shoppingItem', weekStart: toISODate(currentMonday), itemText: text, category: categorySelect.value }, function (ok) {
+      if (ok) { input.value = ''; categorySelect.value = ''; loadShopping(renderShopping); }
     });
   });
   document.getElementById('manualItemInput').addEventListener('keydown', function (e) {
