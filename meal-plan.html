@@ -876,25 +876,35 @@ setInitialTheme();
     if (e.key === 'Enter') document.getElementById('manualItemAddBtn').click();
   });
 
-  // Plain-text export, deliberately store-agnostic: one item per line, no
-  // bullets/emoji/recipe notes, just the item text as already shown in the
-  // list (quantities like "Sausages (16)" included as-is). This is meant to
-  // paste straight into Sainsbury's SmartLists, the Pepesto app, or any
-  // other "paste a list" tool — nothing here ties it to one supermarket.
+  // Plain-text export, grouped into the same 4 sections shown on the page
+  // (Chilled / Frozen & Sundries / Dry & Canned Goods / Fruit & Veg), since
+  // that grouping is the whole point for Caroline - she wants the same
+  // cross-shape she already draws on paper, not a flat alphabetical dump.
+  // Still just plain text (a header line, then one item per line, no
+  // bullets/emoji/recipe notes) so it still pastes fine into Notes, a
+  // message, or a "paste a list" shopping app that ignores the headers.
   document.getElementById('copyListBtn').addEventListener('click', function () {
-    var lines = shopItems
-      .filter(function (item) { return !item.checked; })
-      .map(function (item) { return item.itemText; })
-      .filter(Boolean)
-      .sort(function (a, b) { return a.localeCompare(b); });
-
-    if (!lines.length) {
+    var unchecked = shopItems.filter(function (item) { return !item.checked && item.itemText; });
+    if (!unchecked.length) {
       showToast('Nothing left to copy — list is empty or all ticked off');
       return;
     }
 
-    var text = lines.join('\n');
-    var done = function () { showToast('Copied ' + lines.length + ' item' + (lines.length === 1 ? '' : 's') + ' — paste into any shopping app'); };
+    var byCategory = {};
+    SHOPPING_CATEGORIES.forEach(function (c) { byCategory[c] = []; });
+    unchecked.forEach(function (item) { byCategory[effectiveCategory_(item)].push(item.itemText); });
+
+    var sections = [];
+    var count = 0;
+    SHOPPING_CATEGORIES.forEach(function (cat) {
+      var items = byCategory[cat].sort(function (a, b) { return a.localeCompare(b); });
+      if (!items.length) return;
+      count += items.length;
+      sections.push(cat.toUpperCase() + '\n' + items.join('\n'));
+    });
+
+    var text = sections.join('\n\n');
+    var done = function () { showToast('Copied ' + count + ' item' + (count === 1 ? '' : 's') + ' — paste into any shopping app'); };
     var fail = function () { showToast('Could not copy — select and copy the list manually'); };
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
