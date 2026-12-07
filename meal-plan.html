@@ -288,6 +288,7 @@ setInitialTheme();
   // same order) - this is the 4-way split Caroline already sorts her paper
   // list into, and the order here is also the display order on the page.
   var SHOPPING_CATEGORIES = ['Chilled', 'Frozen & Sundries', 'Dry & Canned Goods', 'Fruit & Veg'];
+  var DEFAULT_SHOPPING_CATEGORY = 'Dry & Canned Goods'; // must match DEFAULT_SHOPPING_CATEGORY_ in ChoreLogic.gs
 
   function baseUrl() {
     var base = (window.config && window.config.mealPlanUrl) ? String(window.config.mealPlanUrl) : '';
@@ -774,7 +775,19 @@ setInitialTheme();
     });
   }
   /** One <li> for a single shopping item - shared by every category section. */
+  // Single source of truth for "which section does this item actually sit
+  // in" - used both for grouping and for which <option> shows as selected,
+  // so the two can never disagree with each other the way they could when
+  // each had its own separate fallback. Falls back to the same default
+  // bucket the backend uses ('Dry & Canned Goods') for anything missing or
+  // unrecognised - e.g. a shopping list generated before this Apps Script
+  // update was live, which won't have a Category value at all yet.
+  function effectiveCategory_(item) {
+    return SHOPPING_CATEGORIES.indexOf(item.category) > -1 ? item.category : DEFAULT_SHOPPING_CATEGORY;
+  }
+
   function renderShopItemLi(item) {
+    var cat = effectiveCategory_(item);
     return '' +
       '<li class="shop-item' + (item.checked ? ' checked' : '') + '" data-id="' + escapeHtml(item.id) + '">' +
         '<input type="checkbox" ' + (item.checked ? 'checked' : '') + '>' +
@@ -785,7 +798,7 @@ setInitialTheme();
         '<span class="source-tag">' + (item.source === 'manual' ? 'Added' : 'Recipe') + '</span>' +
         '<select class="cat-select" title="Move to a different section">' +
           SHOPPING_CATEGORIES.map(function (c) {
-            return '<option value="' + escapeHtml(c) + '"' + (c === item.category ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
+            return '<option value="' + escapeHtml(c) + '"' + (c === cat ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
           }).join('') +
         '</select>' +
         '<button class="del-btn" title="Remove">✕</button>' +
@@ -808,8 +821,7 @@ setInitialTheme();
     var byCategory = {};
     SHOPPING_CATEGORIES.forEach(function (c) { byCategory[c] = []; });
     shopItems.forEach(function (item) {
-      var cat = SHOPPING_CATEGORIES.indexOf(item.category) > -1 ? item.category : SHOPPING_CATEGORIES[SHOPPING_CATEGORIES.length - 1];
-      byCategory[cat].push(item);
+      byCategory[effectiveCategory_(item)].push(item);
     });
 
     list.innerHTML = SHOPPING_CATEGORIES.map(function (cat) {
